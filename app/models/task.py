@@ -11,7 +11,7 @@ class Task(Base):
     __tablename__ = "tasks"
 
     # Primary key for each task.
-    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    id: Mapped[int] = mapped_column(primary_key=True)
 
     # Foreign key connects each task to its owner.
     user_id: Mapped[int] = mapped_column(
@@ -26,7 +26,7 @@ class Task(Base):
 
     # Task priority and current status.
     priority: Mapped[str] = mapped_column(String(20), default="medium")
-    status: Mapped[str] = mapped_column(String(30), default="pending")
+    status: Mapped[str] = mapped_column(String(30), default="pending",index=True)
 
     # Automatically manage creation and update timestamps.
     created_at: Mapped[DateTime] = mapped_column(

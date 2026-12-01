@@ -1,28 +1,31 @@
-
 from typing import Optional, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 
 
 class TaskCreate(BaseModel):
-    """Schema for creating a new task."""
+    """Validate incoming task creation and update data."""
 
     title: str = Field(min_length=1, max_length=100)
     description: Optional[str] = None
 
-    # Only low, medium and high priorities are allowed.
+    # Restrict task priority to supported values.
     priority: Literal["low", "medium", "high"] = "medium"
 
-    # Task is incomplete by default.
-    completed: bool = False
+    # Task status is stored in the PostgreSQL status column.
+    status: Literal["pending", "in_progress", "completed"] = "pending"
 
 
 class TaskResponse(BaseModel):
-    """Schema for returning task information."""
+    """Define the task data returned by the API."""
+
+    # Allow Pydantic to read values directly from SQLAlchemy objects.
+    model_config = ConfigDict(from_attributes=True)
 
     id: int
     title: str
     description: Optional[str] = None
     priority: Literal["low", "medium", "high"]
-    completed: bool
+    status: str
     user_id: int
+    

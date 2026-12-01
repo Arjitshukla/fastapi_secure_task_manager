@@ -1,11 +1,11 @@
 import os
+from sqlalchemy.orm import DeclarativeBase
 from dotenv import load_dotenv
 from sqlalchemy.ext.asyncio import (
     create_async_engine,
     AsyncSession,
     async_sessionmaker,
 )
-from sqlalchemy.orm import DeclarativeBase
 
 # Load environment variables from the .env file.
 load_dotenv()
@@ -16,10 +16,17 @@ DATABASE_URL = os.getenv("DATABASE_URL")
 if not DATABASE_URL:
     raise ValueError("DATABASE_URL is not configured in .env")
 
-# Create an asynchronous PostgreSQL engine.
+
+# Read database connection pool settings from environment.
+DB_POOL_SIZE = int(os.getenv("DB_POOL_SIZE", "10"))
+DB_MAX_OVERFLOW = int(os.getenv("DB_MAX_OVERFLOW", "20"))
+
+# Create an asynchronous PostgreSQL engine with connection pooling.
 engine = create_async_engine(
     DATABASE_URL,
-    echo=True,  # Display SQL queries in the terminal during development.
+    echo=True,
+    pool_size=DB_POOL_SIZE,
+    max_overflow=DB_MAX_OVERFLOW,
 )
 
 # Create a reusable factory for asynchronous database sessions.

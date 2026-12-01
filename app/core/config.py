@@ -27,3 +27,15 @@ LOGIN_BLOCK_DURATION_SECONDS = 900
 # Stop application startup if SECRET_KEY is missing.
 if not SECRET_KEY:
     raise ValueError("SECRET_KEY is missing from environment variables")
+
+
+
+# Redis connection URL and cache expiration time.
+REDIS_URL = os.getenv(
+    "REDIS_URL",
+    "redis://localhost:6379/0"
+)
+
+CACHE_TTL_SECONDS = int(
+    os.getenv("CACHE_TTL_SECONDS", "300")
+)

@@ -1,6 +1,8 @@
-
-from app.data.store import users
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 from app.data import store
+
+from app.models.user import User
 from app.schemas.user import UserCreate
 from app.core.security import hash_password, verify_password, create_access_token 
 # to generate JWT TOken 
@@ -12,76 +14,96 @@ from app.core.config import (
 )
 
 
-def register_user(user_data: UserCreate) -> dict:
+
+async def register_user(
+    user_data: UserCreate,
+    db: AsyncSession
+) -> dict:
     """
-    Register a new user after checking username uniqueness.
-    Store only the hashed password, never the plain password.
+    Register a new user in PostgreSQL.
+    Store only the hashed password.
     """
 
-    # Check whether the username is already registered.
-    for existing_user in users.values():
-        if existing_user["username"] == user_data.username:
-            raise ValueError("Username already exists")
+    # Check whether the username already exists.
+    result = await db.execute(
+        select(User).where(User.username == user_data.username)
+    )
+    if result.scalar_one_or_none():
+        raise ValueError("Username already exists")
 
-    # Generate a secure hash of the user's password.
+    # Check whether the email is already registered.
+    result = await db.execute(
+        select(User).where(User.email == str(user_data.email))
+    )
+    if result.scalar_one_or_none():
+        raise ValueError("Email already exists")
+
+    # Hash the password before saving it.
     password_hash = hash_password(user_data.password)
 
-    # Create a new user record.
-    new_user = {
-        "id": store.user_id_counter,
-        "username": user_data.username,
-        "email": str(user_data.email),
-        "password_hash": password_hash,
-        "role": user_data.role
-    }
+    # Create a new SQLAlchemy user object.
+    new_user = User(
+        username=user_data.username,
+        email=str(user_data.email),
+        password_hash=password_hash,
+        role=user_data.role
+    )
 
-    # Store the user using their unique ID.
-    users[store.user_id_counter] = new_user
-
-    # Increment the counter for the next user.
-    store.user_id_counter += 1
-    
+    # Save the user in PostgreSQL.
+    db.add(new_user)
+    await db.commit()
+    await db.refresh(new_user)
 
     # Return safe user information without the password hash.
     return {
-        "id": new_user["id"],
-        "username": new_user["username"],
-        "email": new_user["email"],
-        "role": new_user["role"]
+        "id": new_user.id,
+        "username": new_user.username,
+        "email": new_user.email,
+        "role": new_user.role
     }
 
 
-def authenticate_user(username: str, password: str):
+async def authenticate_user(
+    username: str,
+    password: str,
+    db: AsyncSession
+):
     """
-    Verify username and password during login.
-    Return the user if credentials are valid, otherwise None.
+    Verify username and password using PostgreSQL user records.
+    Return the user if credentials are valid.
     """
 
-    # Find the registered user by username.
-    for user in users.values():
-        if user["username"] == username:
+    # Find the user by username in PostgreSQL.
+    result = await db.execute(
+        select(User).where(User.username == username)
+    )
+    user = result.scalar_one_or_none()
 
-            # Verify the provided password against the stored hash.
-            if verify_password(password, user["password_hash"]):
-                return user
+    # Return None if the username does not exist.
+    if user is None:
+        return None
 
-            # Password does not match.
-            return None
+    # Verify the password against the stored password hash.
+    if verify_password(password, user.password_hash):
+        return user
 
-    # Username was not found.
     return None
 
 
-def login_user(username: str, password: str) -> dict:
+
+async def login_user(
+    username: str,
+    password: str,
+    db: AsyncSession
+) -> dict:
     """
-    Authenticate user and generate an access token.
+    Authenticate user and generate JWT.
     Apply temporary blocking after repeated failed attempts.
     """
 
-    # Get the block expiry time for this username.
+    # Check whether the username is currently blocked.
     blocked_until = store.blocked_users.get(username)
 
-    # Check whether the username is currently blocked.
     if blocked_until:
         current_time = datetime.now(timezone.utc)
 
@@ -92,19 +114,14 @@ def login_user(username: str, password: str) -> dict:
         store.blocked_users.pop(username, None)
         store.failed_login_attempts.pop(username, None)
 
-    # Verify the user's login credentials.
-    user = authenticate_user(username, password)
+    # Verify credentials using PostgreSQL.
+    user = await authenticate_user(username, password, db)
 
-    # Handle incorrect credentials.
     if user is None:
-
         # Increase the failed login counter.
         attempts = store.failed_login_attempts.get(username, 0) + 1
         store.failed_login_attempts[username] = attempts
-        # Display current failed login attempts in the terminal.
-        print(f"Failed attempts for {username}: {attempts}")
 
-        # Block login after 5 failed attempts.
         if attempts >= MAX_FAILED_LOGIN_ATTEMPTS:
             store.blocked_users[username] = (
                 datetime.now(timezone.utc)
@@ -119,13 +136,12 @@ def login_user(username: str, password: str) -> dict:
     store.failed_login_attempts.pop(username, None)
     store.blocked_users.pop(username, None)
 
-    # Generate JWT using user ID and role.
+    # Generate JWT using the database user's ID and role.
     access_token = create_access_token(
-        user_id=user["id"],
-        role=user["role"]
+        user_id=user.id,
+        role=user.role
     )
 
-    # Return authentication details.
     return {
         "access_token": access_token,
         "token_type": "bearer",

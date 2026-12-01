@@ -1,24 +1,32 @@
-
 from fastapi import FastAPI
-
 from app.api.auth import router as auth_router
 from app.api.tasks import router as tasks_router
 from app.core.config import APP_NAME, APP_VERSION
-
-
+from contextlib import asynccontextmanager
+from app.core.redis import check_redis_connection, redis_client
 from fastapi.exceptions import RequestValidationError
 
-from app.core.errors import (
-    http_exception_handler,
-    validation_exception_handler
-)
+from app.core.errors import (http_exception_handler,validation_exception_handler)
 from fastapi import HTTPException
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Verify Redis connectivity when the application starts.
+    is_connected = await check_redis_connection()
+    print(f"Redis connected: {is_connected}")
+
+    yield
+
+    # Close Redis connection when the application shuts down.
+    await redis_client.aclose()
 
 # Initialize the FastAPI application.
 app = FastAPI(
     title=APP_NAME,
     description="A secure task management API",
-    version=APP_VERSION
+    version=APP_VERSION,
+    lifespan=lifespan
 )
 
 

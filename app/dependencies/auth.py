@@ -1,17 +1,23 @@
-
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from jose import JWTError
 
 from app.core.security import decode_access_token
-from app.data.store import users
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.database import get_db
+from app.models.user import User
 
 # Extract Bearer token manually so missing tokens can return 401.
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
 
-async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme)):
+async def get_current_user(
+    credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
+    db: AsyncSession = Depends(get_db)
+):
     """
     Extract and validate JWT token.
     Return the authenticated user if the token is valid.
@@ -31,7 +37,7 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(b
     try:
         # Decode the token and verify its signature and expiry.
         payload = decode_access_token(token)
-        print(payload)
+        
 
         # Extract user identity and role from JWT payload.
         user_id = payload.get("sub")
@@ -52,8 +58,10 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(b
             headers={"WWW-Authenticate": "Bearer"}
         )
 
-    # Find the user in temporary in-memory storage.
-    user = users.get(int(user_id))
+    # Fetch the authenticated user from PostgreSQL.
+    result = await db.execute(
+    select(User).where(User.id == int(user_id)))
+    user = result.scalar_one_or_none()
 
     # Reject tokens belonging to missing users.
     if user is None:
@@ -63,17 +71,17 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(b
         )
 
     # Verify that the token role matches the current stored role.
-    if user["role"] != token_role:
+    if user.role != token_role:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid user role in token"
         )
 
     # Return authenticated user information.
-    return user
-
-# Ye function internally JWT ki verification karta hai:
-# 1. Token ka signature verify karta hai.
-# 2. Token ki expiry check karta hai.
-# 3. Token valid hai toh uska payload return karta hai.
-# 4. Invalid ya expired hai toh JWTError raise karta hai.
+    return {
+    "id": user.id,
+    "username": user.username,
+    "email": user.email,
+    "role": user.role,
+    "is_active": user.is_active
+}

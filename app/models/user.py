@@ -1,6 +1,6 @@
 
 from sqlalchemy import String, Boolean, DateTime
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 
 from app.core.database import Base
@@ -36,3 +36,5 @@ class User(Base):
         DateTime(timezone=True),
         server_default=func.now(),
     )
+     # One user can have multiple tasks.
+    tasks = relationship("Task", back_populates="user")

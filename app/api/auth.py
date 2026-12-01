@@ -1,6 +1,7 @@
 
 from fastapi import APIRouter, HTTPException, status
-
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.core.database import get_db
 from app.schemas.user import UserCreate, UserResponse
 from app.schemas.auth import LoginRequest, TokenResponse
 from app.services.auth_service import register_user, login_user
@@ -20,12 +21,12 @@ router = APIRouter(
     response_model=UserResponse,
     status_code=status.HTTP_201_CREATED
 )
-async def register(data: UserCreate):
+async def register(data: UserCreate,db: AsyncSession = Depends(get_db)):
     """Register a new user."""
 
     try:
         # Call the service layer to register the user.
-        new_user = register_user(data)
+        new_user = await register_user(data, db)
         return new_user
 
     except ValueError as error:
@@ -42,15 +43,16 @@ async def register(data: UserCreate):
     status_code=status.HTTP_200_OK
 )
 
-async def login(data: LoginRequest):
+async def login(data: LoginRequest, db: AsyncSession = Depends(get_db)):
     """Authenticate a user and return an access token."""
 
     try:
         # Verify credentials and generate JWT.
-        token_data = login_user(
-            username=data.username,
-            password=data.password
-        )
+        token_data = await login_user(
+        username=data.username,
+        password=data.password,
+        db=db
+)
         return token_data
 
     except ValueError as error:
